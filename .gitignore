@@ -1,0 +1,9 @@
+.venv/
+.uv-cache/
+.uv-python/
+__pycache__/
+*.egg-info/
+*.gguf
+.DS_Store
+results**
+.vscode/
