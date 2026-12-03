@@ -1,9 +1,15 @@
-from collections.abc import Callable
+from __future__ import annotations
+
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from vllm.tokenizers import TokenizerLike
 
 SHORT_TOKENS = 100
 LONG_TOKENS = 3500
 WARMUP_TOKENS = 8
+ENABLE_THINKING = False
 
 PROMPT_BLOCK = (
     "Explain the basics of quantum mechanics to a six-year-old. "
@@ -30,7 +36,25 @@ CASES = (
 )
 
 
-def build_prompts(encode: Callable[[str], list[int]]) -> dict[int, list[int]]:
-    block = encode(PROMPT_BLOCK)
-    long_prompt = (block * ((LONG_TOKENS + len(block) - 1) // len(block)))[:LONG_TOKENS]
-    return {SHORT_TOKENS: long_prompt[:SHORT_TOKENS], LONG_TOKENS: long_prompt}
+def build_prompts(tokenizer: TokenizerLike) -> dict[int, list[int]]:
+    marker = "__HW7_PROMPT__"
+    template = tokenizer.apply_chat_template(
+        [{"role": "user", "content": marker}],
+        tokenize=False,
+        add_generation_prompt=True,
+        enable_thinking=ENABLE_THINKING,
+    )
+    assert isinstance(template, str)
+    prefix_text, suffix_text = template.split(marker, maxsplit=1)
+    prefix = tokenizer.encode(prefix_text, add_special_tokens=False)
+    suffix = tokenizer.encode(suffix_text, add_special_tokens=False)
+    template_tokens = len(prefix) + len(suffix)
+    if template_tokens >= SHORT_TOKENS:
+        raise ValueError("Шаблон чата не помещается в короткий вход")
+
+    block = tokenizer.encode(PROMPT_BLOCK, add_special_tokens=False)
+    body = block * ((LONG_TOKENS - template_tokens + len(block) - 1) // len(block))
+    return {
+        length: prefix + body[:length - template_tokens] + suffix
+        for length in (SHORT_TOKENS, LONG_TOKENS)
+    }
